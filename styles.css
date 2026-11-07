@@ -169,6 +169,92 @@ select.mini { width: auto; padding: 4px 6px; font-size: 12px; }
 .check { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--dim); cursor: pointer; }
 .check input { width: 15px; height: 15px; accent-color: var(--brand); }
 
+/* ---------------- 编号框：重复高亮 ---------------- */
+.code-wrap { position: relative; }
+
+/* 背后那层只负责铺红底，文字还是 textarea 自己画，所以字色透明 */
+.code-hl {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  padding: 7px 9px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: var(--card);
+  font: inherit;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-all;
+  overflow: hidden;
+  pointer-events: none;
+  color: transparent;
+  scrollbar-gutter: stable;
+}
+
+.code-wrap textarea {
+  position: relative;
+  z-index: 1;
+  display: block;          /* 消掉行内元素的基线空隙，高亮层才能严丝合缝 */
+  background: transparent;
+  resize: none;
+  overflow-y: auto;
+  line-height: 1.55;
+  word-break: break-all;
+  scrollbar-gutter: stable;
+}
+.code-wrap textarea:focus { background: transparent; }
+
+.code-hl mark.dup {
+  background: var(--bad-soft);
+  color: transparent;
+  border-radius: 3px;
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--bad) 45%, transparent);
+}
+
+/* 重复提示条 */
+.dup-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 6px 8px;
+  border: 1px solid color-mix(in srgb, var(--bad) 28%, var(--line));
+  background: var(--bad-soft);
+  border-radius: 8px;
+  font-size: 12px;
+}
+.dup-bar[hidden] { display: none; }
+.dup-tip { color: var(--bad); font-weight: 600; }
+
+.dup-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font: 12px/1.5 ui-monospace, Consolas, monospace;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--bad) 45%, transparent);
+  background: var(--card);
+  color: var(--bad);
+  cursor: pointer;
+}
+.dup-chip:hover { background: var(--bad); color: #fff; }
+.dup-chip b { font-weight: 600; opacity: .75; }
+
+.dup-fix {
+  margin-left: auto;
+  font: inherit;
+  font-size: 12px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--dim);
+  cursor: pointer;
+}
+.dup-fix:hover { border-color: var(--brand); color: var(--brand); }
+
 /* ---------------- 快捷句 ---------------- */
 .presets {
   display: flex;
@@ -259,7 +345,15 @@ select.mini { width: auto; padding: 4px 6px; font-size: 12px; }
 }
 .brief.empty { color: var(--faint); font-weight: 400; font-size: 13px; background: none; }
 
-.copybar { padding: 10px 12px 0; }
+.copybar { padding: 10px 12px 0; display: flex; flex-direction: column; gap: 8px; }
+.comma-check { font-size: 12px; }
+.comma-check code {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 11.5px;
+  background: var(--line-soft);
+  border-radius: 4px;
+  padding: 0 4px;
+}
 .btn.wide { width: 100%; padding: 9px 12px; font-size: 14px; }
 
 .tpl { display: flex; align-items: center; gap: 6px; padding: 10px 12px 0; }
@@ -303,6 +397,7 @@ select.mini { width: auto; padding: 4px 6px; font-size: 12px; }
   font-size: 12px;
 }
 .bulk-count { color: var(--brand); font-weight: 600; }
+.bulkbar[hidden] { display: none; }   /* 没勾选时不要露出一条「已选 0 条」 */
 
 .list { display: flex; flex-direction: column; gap: 8px; }
 .list-head {
@@ -365,6 +460,56 @@ select.mini { width: auto; padding: 4px 6px; font-size: 12px; }
 @media (max-width: 760px) {
   .item { flex-wrap: wrap; }
   .item-side { max-width: 100%; justify-content: flex-start; width: 100%; }
+}
+
+/* ---------------- 卡头归属门店 ---------------- */
+.store-form { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: center; }
+@media (max-width: 560px) { .store-form { grid-template-columns: 1fr; } }
+
+.store-sum { font-size: 12px; color: var(--dim); line-height: 1.6; }
+.store-sum.has-unknown { color: var(--warn); }
+
+.store-stats { display: flex; flex-direction: column; gap: 8px; max-height: 320px; overflow: auto; }
+
+.store-group {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 8px 9px;
+  background: var(--card);
+}
+.store-group.unknown { border-style: dashed; background: transparent; }
+
+.store-head { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
+.store-head b { font-weight: 600; word-break: break-all; }
+.store-n {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--faint);
+  background: var(--line-soft);
+  border-radius: 999px;
+  padding: 0 7px;
+  flex: 0 0 auto;
+}
+
+.store-codes { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.store-code {
+  font: 12px/1.5 ui-monospace, Consolas, monospace;
+  padding: 1px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--text);
+  cursor: pointer;
+}
+.store-code:hover { border-color: var(--brand); color: var(--brand); }
+.store-code.none { color: var(--faint); border-style: dashed; background: transparent; }
+
+.store-tag {
+  font-size: 11px;
+  color: var(--brand);
+  background: var(--brand-soft);
+  border-radius: 6px;
+  padding: 0 6px;
 }
 
 /* ---------------- toast ---------------- */

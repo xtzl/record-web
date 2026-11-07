@@ -15,7 +15,7 @@
   <div class="brand">
     <span class="logo">🗂️</span>
     <span>记录工作台</span>
-    <span class="ver">v1.0</span>
+    <span class="ver">v1.1</span>
     <small id="countHint"></small>
   </div>
   <span class="spacer"></span>
@@ -36,8 +36,13 @@
       <div class="card-body">
 
         <label class="field">
-          <span class="label">编号 <em>*</em><i>多个用逗号 / 空格 / 换行分隔</i></span>
-          <textarea id="fCode" rows="2" placeholder="23423234, 234234234, 089797"></textarea>
+          <span class="label">编号 <em>*</em><i>多个用逗号 / 空格 / 换行分隔，重复的会自动标红</i></span>
+          <div class="code-wrap">
+            <div class="code-hl" id="codeHl" aria-hidden="true"></div>
+            <textarea id="fCode" rows="2" spellcheck="false" autocomplete="off"
+              placeholder="262113564, 262113565"></textarea>
+          </div>
+          <div class="dup-bar" id="dupBar" hidden></div>
         </label>
 
         <div class="row2">
@@ -95,9 +100,13 @@
         <button class="btn xs" id="btnCopyLine" title="备用格式：每行一条记录，制表符分隔，粘到 Excel 会自动分列">表格行</button>
         <button class="btn xs" id="btnCopyList" title="备用格式：带字段名的多行明细">详细清单</button>
       </div>
-      <pre class="brief empty" id="preview">填好编号后，这里会显示点「复制」之后粘出去的那句话。</pre>
+      <pre class="brief empty" id="preview">填好编号后，这里会显示点「准备发送」之后粘出去的那句话。</pre>
       <div class="copybar">
-        <button class="btn primary wide" id="btnCopyBrief">📋 复制</button>
+        <button class="btn primary wide" id="btnCopyBrief">📋 准备发送</button>
+        <label class="check comma-check">
+          <input type="checkbox" id="fAsciiComma" checked>
+          <span>拼成英文逗号 <code>,</code>（取消则用中文「，」）</span>
+        </label>
       </div>
       <div class="tpl">
         <span class="label">格式</span>
@@ -141,6 +150,28 @@
         </div>
 
         <div class="list" id="list"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>卡头归属门店</h2>
+        <span class="spacer"></span>
+        <button class="btn xs" id="btnStoreCsv" title="导出「卡头编号 → 门店」对照表，Excel 可直接打开">导出对照</button>
+        <button class="btn xs danger" id="btnStoreClear" title="清空所有门店归属（记录本身不动）">清空归属</button>
+      </div>
+      <div class="card-body">
+        <div class="store-form">
+          <input id="stCode" type="text" placeholder="卡头编号，多个用逗号分隔">
+          <input id="stName" type="text" placeholder="门店名">
+          <button class="btn" id="btnAssignStore">存归属</button>
+        </div>
+        <div class="store-sum" id="storeSum"></div>
+        <div class="store-stats" id="storeStats"></div>
+        <div class="hint">
+          填好编号和门店点「存归属」，之后每个卡头就会记着属于哪家店。<br>
+          点任意一个卡头可以改门店；门店留空就是取消归属。
+        </div>
       </div>
     </div>
 

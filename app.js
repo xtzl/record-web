@@ -17,6 +17,12 @@ var DEFAULT_TEMPLATE = '{编号}，{说明}，{确认人}确认了';
 
 /* 快捷句：点一下把「说明 + 确认人」填好，不用再手打 */
 var PRESET_KEY = 'record-workbench-v1:presets';
+
+/* 卡头编号 → 门店 的对照表（只存在本机） */
+var CODE_STORE_KEY = 'record-workbench-v1:codestore';
+
+/* 拼稿时是否用英文逗号 */
+var COMMA_KEY = 'record-workbench-v1:ascii-comma';
 var BUILTIN_PRESETS = [
   { desc: '辛苦您帮我解绑一下', owner: '运营助理' },
   { desc: '同一个连锁店下的，辛苦您帮我解绑一下', owner: '' }
@@ -55,6 +61,80 @@ function splitCodes(raw) {
 }
 
 function codesText(codes) { return (codes || []).join('、'); }
+
+/* ---------- 卡头编号：切分 / 查重 ---------- */
+
+/** 原样切出所有编号（保留重复，用来查重） */
+function codeTokens(raw) {
+  if (!raw) return [];
+  var out = [], m, s = String(raw);
+  var re = /[^\s,，、;；|/\\]+/g;
+  while ((m = re.exec(s))) out.push(m[0]);
+  return out;
+}
+
+/** 重复出现的编号：[{code, n}]，按首次出现顺序 */
+function duplicateCodes(raw) {
+  var counts = Object.create(null), order = [];
+  codeTokens(raw).forEach(function (t) {
+    if (!counts[t]) { counts[t] = 0; order.push(t); }
+    counts[t]++;
+  });
+  return order.filter(function (t) { return counts[t] > 1; })
+    .map(function (t) { return { code: t, n: counts[t] }; });
+}
+
+/** 只留下每个编号的第一次出现，顺手把多余的分隔符收拾掉 */
+function dedupeCodeText(raw) {
+  var seen = Object.create(null), out = '';
+  var re = /([^\s,，、;；|/\\]+)|([\s,，、;；|/\\]+)/g, m;
+  while ((m = re.exec(String(raw)))) {
+    if (m[1]) {
+      if (seen[m[1]]) continue;
+      seen[m[1]] = 1;
+      out += m[1];
+    } else {
+      out += m[2];
+    }
+  }
+  return tidySeparators(out);
+}
+
+/** 删掉某个编号的多余重复，保留第一次出现的那一个 */
+function removeExtraCode(raw, code) {
+  var seen = false, out = '';
+  var re = /([^\s,，、;；|/\\]+)|([\s,，、;；|/\\]+)/g, m;
+  while ((m = re.exec(String(raw)))) {
+    if (m[1]) {
+      if (m[1] === code) {
+        if (seen) continue;
+        seen = true;
+      }
+      out += m[1];
+    } else {
+      out += m[2];
+    }
+  }
+  return tidySeparators(out);
+}
+
+function tidySeparators(s) {
+  return String(s)
+    .replace(/[ \t]+(?=\n)/g, '')
+    .replace(/([,，、;；])[ \t]*[,，、;；]+/g, '$1')
+    .replace(/\n{3,}/g, '\n\n')
+    .replace(/^[\s,，、;；]+/, '')
+    .replace(/[\s,，、;；]+$/, '');
+}
+
+/** 拼稿时用不用英文逗号：把中文「，」统一成 ", " */
+function applyCommaStyle(text, ascii) {
+  if (ascii === false) return String(text);
+  return String(text)
+    .replace(/[，,][ \t]*/g, ', ')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/, *$/gm, '');
+}
 
 function csvCell(v) {
   var s = v == null ? '' : String(v);
@@ -353,6 +433,75 @@ function saveTemplate(v) {
   try { localStorage.setItem(TEMPLATE_KEY, v); } catch (e) { /* 忽略 */ }
 }
 
+/* ---------- 卡头 → 门店 对照 ---------- */
+
+var codeStore = Object.create(null);   // 编号 -> 门店
+
+function loadCodeStore() {
+  codeStore = Object.create(null);
+  try {
+    var raw = localStorage.getItem(CODE_STORE_KEY);
+    var obj = raw ? JSON.parse(raw) : null;
+    if (obj && typeof obj === 'object') {
+      Object.keys(obj).forEach(function (k) {
+        var v = String(obj[k] == null ? '' : obj[k]).trim();
+        if (k && v) codeStore[k] = v;
+      });
+    }
+  } catch (e) { codeStore = Object.create(null); }
+}
+
+function saveCodeStore() {
+  try { localStorage.setItem(CODE_STORE_KEY, JSON.stringify(codeStore)); return true; }
+  catch (e) { toast('门店对照保存失败（浏览器存储不可用）', 'bad'); return false; }
+}
+
+/** 记录里出现过的编号 + 对照表里的编号，去重后按数字大小排 */
+function allKnownCodes() {
+  var seen = Object.create(null), out = [];
+  records.forEach(function (r) {
+    (r.codes || []).forEach(function (c) {
+      if (!seen[c]) { seen[c] = 1; out.push(c); }
+    });
+  });
+  Object.keys(codeStore).forEach(function (c) {
+    if (!seen[c]) { seen[c] = 1; out.push(c); }
+  });
+  return out.sort(function (a, b) { return a.localeCompare(b, 'zh-CN', { numeric: true }); });
+}
+
+/* ---------- 英文逗号开关 ---------- */
+
+function loadCommaPref() {
+  var cb = $('fAsciiComma');
+  if (!cb) return;
+  var v = null;
+  try { v = localStorage.getItem(COMMA_KEY); } catch (e) { v = null; }
+  cb.checked = v === null ? true : v === '1';
+}
+
+function saveCommaPref() {
+  var cb = $('fAsciiComma');
+  if (!cb) return;
+  try { localStorage.setItem(COMMA_KEY, cb.checked ? '1' : '0'); } catch (e) { /* 忽略 */ }
+}
+
+function asciiCommaEnabled() {
+  var cb = $('fAsciiComma');
+  return cb ? cb.checked : true;
+}
+
+/** 输入框里的全角分隔符统一成英文逗号（不影响换行） */
+function normalizeCodeInput() {
+  var ta = $('fCode');
+  if (!ta) return false;
+  var v = ta.value;
+  var nv = v.replace(/[，、；;]/g, ',');
+  if (nv === v) return false;
+  ta.value = nv;
+  return true;
+}
+
 /* ---------- 快捷句的存取 ---------- */
 
 var customPresets = [];
@@ -421,12 +570,188 @@ function restoreDraft() {
 
 /* ======================= 渲染 ======================= */
 
+/* ---------- 编号输入框：重复的标红 ---------- */
+
+function escHtml(s) {
+  return String(s).replace(/[&<>"]/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
+  });
+}
+
+/** 把 textarea 里的文字同步画到它背后的高亮层，重复编号套 <mark> */
+function syncCodeHighlight() {
+  var ta = $('fCode'), hl = $('codeHl');
+  if (!ta || !hl) return;
+  autoGrowCode();
+  var raw = ta.value;
+  if (!raw) { hl.textContent = ''; renderDupBar(); return; }
+
+  var counts = Object.create(null);
+  codeTokens(raw).forEach(function (t) { counts[t] = (counts[t] || 0) + 1; });
+
+  var html = '', idx = 0, m;
+  var re = /[^\s,，、;；|/\\]+/g;
+  while ((m = re.exec(raw))) {
+    html += escHtml(raw.slice(idx, m.index));
+    var tok = m[0];
+    html += counts[tok] > 1
+      ? '<mark class="dup">' + escHtml(tok) + '</mark>'
+      : escHtml(tok);
+    idx = m.index + tok.length;
+  }
+  html += escHtml(raw.slice(idx));
+  if (/\n$/.test(raw)) html += '\n';   // 末行换行时把高度撑住，避免错位
+
+  hl.innerHTML = html;
+  hl.scrollTop = ta.scrollTop;
+  renderDupBar();
+}
+
+/** 输入框下面的「重复 N 个」小条：点一下就能删掉多余的 */
+function renderDupBar() {
+  var box = $('dupBar');
+  if (!box) return;
+  box.textContent = '';
+  var dups = duplicateCodes($('fCode') ? $('fCode').value : '');
+  if (!dups.length) { box.hidden = true; return; }
+  box.hidden = false;
+
+  box.appendChild(el('span', { class: 'dup-tip', text: '重复 ' + dups.length + ' 个：' }));
+  dups.forEach(function (d) {
+    box.appendChild(el('button', {
+      class: 'dup-chip', type: 'button',
+      title: '删掉多余的，只留第一个「' + d.code + '」',
+      onclick: function () { applyCodeText(removeExtraCode($('fCode').value, d.code)); }
+    }, el('span', { text: d.code }), el('b', { text: '×' + d.n })));
+  });
+  box.appendChild(el('button', {
+    class: 'dup-fix', type: 'button', text: '全部去重',
+    title: '每个编号只留一个',
+    onclick: function () { applyCodeText(dedupeCodeText($('fCode').value)); }
+  }));
+}
+
+/** 编号框随着内容长高，避免出现滚动条后高亮层对不齐 */
+function autoGrowCode() {
+  var ta = $('fCode');
+  if (!ta) return;
+  ta.style.height = 'auto';
+  ta.style.height = Math.max(46, Math.min(ta.scrollHeight, 300)) + 'px';
+}
+
+function applyCodeText(text) {
+  var ta = $('fCode');
+  if (!ta) return;
+  ta.value = text;
+  onFormInput();
+  ta.focus();
+  try { ta.setSelectionRange(ta.value.length, ta.value.length); } catch (e) { /* 忽略 */ }
+}
+
+/* ---------- 卡头归属门店 ---------- */
+
+function renderStoreStats() {
+  var box = $('storeStats'), sum = $('storeSum');
+  if (!box) return;
+  box.textContent = '';
+
+  var codes = allKnownCodes();
+  var groups = Object.create(null), order = [], unknown = [];
+  codes.forEach(function (c) {
+    var s = typeof codeStore[c] === 'string' ? codeStore[c] : '';
+    if (s) {
+      if (!groups[s]) { groups[s] = []; order.push(s); }
+      groups[s].push(c);
+    } else {
+      unknown.push(c);
+    }
+  });
+  order.sort(function (a, b) {
+    return groups[b].length - groups[a].length || a.localeCompare(b, 'zh-CN');
+  });
+
+  if (sum) {
+    sum.textContent = codes.length
+      ? '共 ' + codes.length + ' 个卡头 · 已归属 ' + (codes.length - unknown.length) + ' · 未归属 ' + unknown.length
+      : '还没有卡头编号。左边填一条记录，或者在上面直接填编号 + 门店存归属。';
+    sum.className = 'store-sum' + (codes.length && unknown.length ? ' has-unknown' : '');
+  }
+
+  order.forEach(function (s) { box.appendChild(storeGroup(s, groups[s], false)); });
+  if (unknown.length) box.appendChild(storeGroup('未归属', unknown, true));
+}
+
+function storeGroup(name, codes, isUnknown) {
+  var head = el('div', { class: 'store-head' },
+    el('b', { text: name }),
+    el('span', { class: 'store-n', text: codes.length + ' 个' })
+  );
+  var chips = el('div', { class: 'store-codes' });
+  codes.forEach(function (c) {
+    chips.appendChild(el('button', {
+      class: 'store-code' + (isUnknown ? ' none' : ''),
+      type: 'button',
+      title: '点一下改「' + c + '」的门店',
+      text: c,
+      onclick: function () { editStoreOf(c); }
+    }));
+  });
+  return el('div', { class: 'store-group' + (isUnknown ? ' unknown' : '') }, head, chips);
+}
+
+function editStoreOf(code) {
+  var cur = codeStore[code] || '';
+  var v = window.prompt('「' + code + '」属于哪个门店？\n\n留空 = 取消归属', cur);
+  if (v === null) return;
+  v = v.trim();
+  if (v) codeStore[code] = v; else delete codeStore[code];
+  saveCodeStore();
+  renderStoreStats();
+  renderList();
+  toast(v ? code + ' → ' + v : '已取消「' + code + '」的归属', v ? 'ok' : '');
+}
+
+function assignStore() {
+  var codes = splitCodes($('stCode').value);
+  var name = $('stName').value.trim();
+  if (!codes.length) { toast('先填卡头编号', 'warn'); $('stCode').focus(); return; }
+  if (!name) { toast('再填门店名', 'warn'); $('stName').focus(); return; }
+  codes.forEach(function (c) { codeStore[c] = name; });
+  saveCodeStore();
+  $('stCode').value = '';
+  renderStoreStats();
+  renderList();
+  toast('已记下 ' + codes.length + ' 个卡头属于「' + name + '」', 'ok');
+}
+
+function exportStoreCsv() {
+  var codes = allKnownCodes();
+  if (!codes.length) { toast('还没有卡头编号', 'warn'); return; }
+  var rows = [['卡头编号', '门店']];
+  codes.forEach(function (c) { rows.push([c, codeStore[c] || '']); });
+  download('卡头门店对照_' + fileStamp() + '.csv', toCSV(rows), 'text/csv;charset=utf-8');
+  toast('已导出 ' + codes.length + ' 个卡头的对照表', 'ok');
+}
+
+function clearStore() {
+  var n = Object.keys(codeStore).length;
+  if (!n) { toast('本来就没有门店归属', ''); return; }
+  if (!window.confirm('清空全部 ' + n + ' 个卡头的门店归属？\n\n记录本身不会被删除。')) return;
+  codeStore = Object.create(null);
+  saveCodeStore();
+  renderStoreStats();
+  renderList();
+  toast('已清空门店归属', '');
+}
+
 function renderAll() {
   pruneSelection();
   renderCount();
   renderChips();
   renderPresets();
   renderList();
+  renderStoreStats();
+  syncCodeHighlight();
   updatePreview();
 }
 
@@ -515,11 +840,18 @@ function renderItem(r) {
     }
   });
 
+  var storeNames = [];
+  (r.codes || []).forEach(function (c) {
+    var s = codeStore[c];
+    if (s && storeNames.indexOf(s) < 0) storeNames.push(s);
+  });
+
   var main = el('div', { class: 'item-main' },
     el('div', { class: 'item-top' },
       el('span', { class: 'code', text: codesText(r.codes) }),
       el('span', { class: 'badge ' + (STATUS_TONE[r.status] || ''), text: r.status || '' }),
-      r.type ? el('span', { class: 'tag', text: r.type }) : null
+      r.type ? el('span', { class: 'tag', text: r.type }) : null,
+      storeNames.length ? el('span', { class: 'store-tag', text: '🏬 ' + storeNames.join(' / ') }) : null
     )
   );
   if (r.desc) main.appendChild(el('div', { class: 'item-desc', text: r.desc }));
@@ -581,11 +913,11 @@ function updatePreview() {
   if (!box) return;
   var items = briefItems();
   if (!items) {
-    box.textContent = '填好编号后，这里会显示点「复制」之后粘出去的那句话。';
+    box.textContent = '填好编号后，这里会显示点「准备发送」之后粘出去的那句话。';
     box.classList.add('empty');
     return;
   }
-  box.textContent = renderBrief(items, getTemplate());
+  box.textContent = applyCommaStyle(renderBrief(items, getTemplate()), asciiCommaEnabled());
   box.classList.remove('empty');
 }
 
@@ -593,6 +925,7 @@ function updatePreview() {
 
 function onFormInput() {
   pinned = null;
+  syncCodeHighlight();
   updatePreview();
   renderPresets();
   saveDraft();
@@ -694,6 +1027,7 @@ function enterEdit(id, silent) {
   if (!silent) {
     window.scrollTo({ top: 0, behavior: 'smooth' });
     $('fCode').focus();
+    syncCodeHighlight();
     updatePreview();
     saveDraft();
     toast('已载入表单，改完点「保存修改」', '');
@@ -793,11 +1127,12 @@ function exportCSV() {
 }
 
 function exportJSON() {
-  if (!records.length) { toast('还没有记录', 'warn'); return; }
+  if (!records.length && !Object.keys(codeStore).length) { toast('还没有记录', 'warn'); return; }
   download('记录备份_' + fileStamp() + '.json',
-    JSON.stringify({ v: 1, exportedAt: new Date().toISOString(), records: records }, null, 2),
+    JSON.stringify({ v: 1, exportedAt: new Date().toISOString(), records: records, codeStore: codeStore }, null, 2),
     'application/json;charset=utf-8');
-  toast('已导出备份（' + records.length + ' 条）', 'ok');
+  toast('已导出备份（' + records.length + ' 条' +
+    (Object.keys(codeStore).length ? '，含 ' + Object.keys(codeStore).length + ' 个门店归属' : '') + '）', 'ok');
 }
 
 function importJSON(file) {
@@ -819,9 +1154,23 @@ function importJSON(file) {
       records.push(r);
       added++;
     });
+
+    /* 门店对照也一起带回来（本地已有的不覆盖） */
+    var incStore = (!Array.isArray(data) && data && data.codeStore && typeof data.codeStore === 'object')
+      ? data.codeStore : null;
+    var storeAdded = 0;
+    if (incStore) {
+      Object.keys(incStore).forEach(function (k) {
+        var v = String(incStore[k] == null ? '' : incStore[k]).trim();
+        if (k && v && !codeStore[k]) { codeStore[k] = v; storeAdded++; }
+      });
+      if (storeAdded) saveCodeStore();
+    }
+
     persist();
     renderAll();
-    toast('导入完成：新增 ' + added + ' 条' + (skipped ? '，跳过 ' + skipped + ' 条（重复或无效）' : ''), added ? 'ok' : 'warn');
+    toast('导入完成：新增 ' + added + ' 条' + (skipped ? '，跳过 ' + skipped + ' 条（重复或无效）' : '')
+      + (storeAdded ? '，门店归属 +' + storeAdded : ''), added ? 'ok' : 'warn');
   };
   reader.onerror = function () { toast('读取文件失败', 'bad'); };
   reader.readAsText(file);
@@ -850,25 +1199,59 @@ function bind() {
   });
 
   $('btnSave').addEventListener('click', saveForm);
+
+  /* 编号框：高亮层跟着一起滚；全角逗号粘进来就地转半角 */
+  var codeEl = $('fCode');
+  codeEl.addEventListener('scroll', function () {
+    var hl = $('codeHl');
+    if (hl) hl.scrollTop = codeEl.scrollTop;
+  });
+  codeEl.addEventListener('paste', function () {
+    setTimeout(function () { if (normalizeCodeInput()) onFormInput(); }, 0);
+  });
+  codeEl.addEventListener('blur', function () {
+    if (normalizeCodeInput()) onFormInput();
+  });
+
+  /* 英文逗号开关 */
+  $('fAsciiComma').addEventListener('change', function () {
+    saveCommaPref();
+    updatePreview();
+  });
+
+  /* 卡头归属门店 */
+  $('btnAssignStore').addEventListener('click', assignStore);
+  $('btnStoreCsv').addEventListener('click', exportStoreCsv);
+  $('btnStoreClear').addEventListener('click', clearStore);
+  $('stCode').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); $('stName').focus(); }
+  });
+  $('stName').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); assignStore(); }
+  });
   $('btnReset').addEventListener('click', function () {
     resetFormFields();
     pinned = null;
+    syncCodeHighlight();
     updatePreview();
     toast('已重置输入框', '');
   });
   $('btnCancelEdit').addEventListener('click', function () {
     resetFormFields();
     pinned = null;
+    syncCodeHighlight();
     updatePreview();
     toast('已退出编辑', '');
   });
 
   /* 主按钮：复制那一句话 */
   $('btnCopyBrief').addEventListener('click', function () {
+    if (normalizeCodeInput()) onFormInput();   // 全角逗号先就地转成半角
     var items = briefItems();
     if (!items) { toast('先填编号', 'warn'); $('fCode').focus(); return; }
     var n = items.reduce(function (a, r) { return a + r.codes.length; }, 0);
-    copyText(renderBrief(items, getTemplate()), '已复制：' + n + ' 个编号');
+    var text = applyCommaStyle(renderBrief(items, getTemplate()), asciiCommaEnabled());
+    copyText(text, '已复制：' + n + ' 个编号' + (asciiCommaEnabled() ? '（英文逗号）' : ''));
   });
 
   /* 备用格式：表格行 / 详细清单 */
@@ -954,6 +1337,8 @@ function init() {
 
   records = loadStore();
   loadPresets();
+  loadCodeStore();
+  loadCommaPref();
   bind();
   restoreDraft();
   renderAll();
@@ -982,6 +1367,16 @@ if (typeof window !== 'undefined') {
     toCSV: toCSV,
     filterRecords: filterRecords,
     getTemplate: getTemplate,
+    duplicateCodes: duplicateCodes,
+    dedupeCodeText: dedupeCodeText,
+    applyCommaStyle: applyCommaStyle,
+    syncCodeHighlight: syncCodeHighlight,
+    renderStoreStats: renderStoreStats,
+    assignStoreTo: function (codes, store) {
+      (codes || []).forEach(function (c) { codeStore[c] = store; });
+      saveCodeStore(); renderStoreStats(); renderList();
+    },
+    get codeStore() { return codeStore; },
     get records() { return records; },
     get state() { return { ui: ui, editingId: editingId, selectedCount: selectedCount }; }
   };
@@ -993,6 +1388,8 @@ if (typeof module !== 'undefined' && module.exports) {
     renderBrief: renderBrief, renderBriefOne: renderBriefOne, mergeForBrief: mergeForBrief,
     toCSV: toCSV, csvCell: csvCell, filterRecords: filterRecords, normalizeRecord: normalizeRecord,
     isRecord: isRecord, stamp: stamp, fileStamp: fileStamp, DEFAULT_TEMPLATE: DEFAULT_TEMPLATE,
-    presetLabel: presetLabel, BUILTIN_PRESETS: BUILTIN_PRESETS
+    presetLabel: presetLabel, BUILTIN_PRESETS: BUILTIN_PRESETS,
+    codeTokens: codeTokens, duplicateCodes: duplicateCodes, dedupeCodeText: dedupeCodeText,
+    removeExtraCode: removeExtraCode, applyCommaStyle: applyCommaStyle
   };
 }
